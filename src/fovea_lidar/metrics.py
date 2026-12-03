@@ -152,7 +152,7 @@ def _dynamic_iou(pred: np.ndarray, target: np.ndarray) -> float:
     pred_dyn = np.isin(pred, [int(Label.VEHICLE), int(Label.PEDESTRIAN)])
     inter = np.logical_and(dyn, pred_dyn).sum()
     union = np.logical_or(dyn, pred_dyn).sum()
-    return float(inter / union) if union else 0.0
+    return float(inter) / float(union) if union else 0.0
 
 
 class LatencyProfiler:
@@ -188,7 +188,7 @@ class LatencyProfiler:
                 "mean_ms": float(arr.mean()),
                 "p50_ms": float(np.percentile(arr, 50)),
                 "p95_ms": float(np.percentile(arr, 95)),
-                "max_ms": float(arr.max()),
+                "max_ms": float(np.max(arr)),
                 "n": int(arr.size),
             }
 
@@ -199,7 +199,7 @@ class LatencyProfiler:
                 "mean_ms": float(frames.mean()),
                 "p50_ms": float(np.percentile(frames, 50)),
                 "p95_ms": float(np.percentile(frames, 95)),
-                "max_ms": float(frames.max()),
+                "max_ms": float(np.max(frames)),
                 "fps_mean": 1000.0 / max(float(frames.mean()), 1e-9),
                 "fps_p95": 1000.0 / max(float(np.percentile(frames, 95)), 1e-9),
                 "n": int(frames.size),
@@ -272,7 +272,7 @@ def compare_with_ground_truth(
         "height_rmse": float(np.sqrt((err**2).mean())) if err.size else 0.0,
         "height_within_tolerance": float((np.abs(err) <= height_tolerance).mean()) if err.size else 0.0,
         "label_accuracy": float((pred_label == tlabel).mean()),
-        "obstacle_iou": float(inter / union) if union else 0.0,
+        "obstacle_iou": float(inter) / float(union) if union else 0.0,
     }
 
 

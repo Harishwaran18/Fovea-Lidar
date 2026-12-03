@@ -18,8 +18,8 @@ from ..types import PointCloud
 def _ground_grid(x: np.ndarray, y: np.ndarray, z: np.ndarray, block: float) -> tuple[np.ndarray, float, float]:
     nbx = int(np.ceil((x.max() - x.min()) / block)) + 3
     nby = int(np.ceil((y.max() - y.min()) / block)) + 3
-    x0 = x.min() - block
-    y0 = y.min() - block
+    x0 = np.min(x) - block
+    y0 = np.min(y) - block
     bx = np.floor((x - x0) / block).astype(np.int64)
     by = np.floor((y - y0) / block).astype(np.int64)
     grid: np.ndarray = np.full((nbx, nby), np.inf, dtype=np.float64)
@@ -32,10 +32,10 @@ def _ground_grid(x: np.ndarray, y: np.ndarray, z: np.ndarray, block: float) -> t
 
 def _cluster_2d(x: np.ndarray, y: np.ndarray, cell: float, max_iters: int = 64) -> np.ndarray:
     """8-connected clustering on a 2D lattice (vectorised label propagation)."""
-    x0, y0 = x.min(), y.min()
+    x0, y0 = np.min(x), np.min(y)
     ix = np.floor((x - x0) / cell).astype(np.int64)
     iy = np.floor((y - y0) / cell).astype(np.int64)
-    ny = int(iy.max()) + 2
+    ny = int(np.max(iy)) + 2
     keys = ix * ny + iy
     uniq, inverse = np.unique(keys, return_inverse=True)
     sorted_keys = uniq  # np.unique returns sorted keys
@@ -90,7 +90,7 @@ def segment_classical(
         return labels
     pts = xyz[above]
     comp = _cluster_2d(pts[:, 0], pts[:, 1], cluster_cell)
-    m = int(comp.max()) + 1
+    m = int(np.max(comp)) + 1
 
     count = np.bincount(comp, minlength=m).astype(np.float64)
     xmin = np.full(m, np.inf)

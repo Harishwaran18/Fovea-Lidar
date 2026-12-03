@@ -118,10 +118,10 @@ class PointCloud:
         r = np.sqrt(self.xyz[:, 0] ** 2 + self.xyz[:, 1] ** 2) if len(self) else np.zeros(0)
         return {
             "n_points": len(self),
-            "range_min": float(r.min()) if len(self) else 0.0,
-            "range_max": float(r.max()) if len(self) else 0.0,
-            "z_min": float(self.xyz[:, 2].min()) if len(self) else 0.0,
-            "z_max": float(self.xyz[:, 2].max()) if len(self) else 0.0,
+            "range_min": float(np.min(r)) if len(self) else 0.0,
+            "range_max": float(np.max(r)) if len(self) else 0.0,
+            "z_min": float(np.min(self.xyz[:, 2])) if len(self) else 0.0,
+            "z_max": float(np.max(self.xyz[:, 2])) if len(self) else 0.0,
             "has_labels": self.labels is not None,
         }
 
