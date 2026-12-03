@@ -1,0 +1,58 @@
+# Fovea-Lidar default configuration
+foveation:
+  cell_sizes: [0.05, 0.10, 0.50]   # metres; each must be a multiple of the previous
+  radii: [10.0, 50.0, 100.0]       # outer radius of each ring, metres
+
+map:
+  ground_resolution: 1.0
+  ground_percentile: 5.0
+  ground_smoothing: 1
+  ground_ema: 0.35
+  obstacle_height: 0.20
+  tall_obstacle_height: 1.20
+  max_slope_deg: 20.0
+  height_ema: 0.5
+  class_ema: 0.45
+  dynamic_decay: 0.85
+  max_cell_age: 40
+  confidence_threshold: 0.30
+  max_height: 6.0
+  min_height: -3.0
+  recenter_distance: 2.5
+
+model:
+  arch: classical            # classical | pointnet | pointnet2 | sparseconv
+  checkpoint: null
+  device: auto
+  max_points: 65536
+  hidden: 32
+  voxel_size: 0.15
+
+pipeline:
+  max_range: null
+  max_points: 120000
+  use_ego_motion: true
+  keep_probabilities: false
+
+dashboard:
+  host: 0.0.0.0
+  port: 8000
+  fps: 15.0
+  width: 900
+  height: 900
+  extent: 100.0
+  mode: semantic
+  show_rings: true
+
+source:
+  kind: synthetic
+  seed: 7
+  scenario: urban
+  frames: 0
+  dt: 0.1
+  beams: 32
+  azimuth_bins: 1024
+  noise_std: 0.02
+  dropout: 0.02
+
+seed: 7

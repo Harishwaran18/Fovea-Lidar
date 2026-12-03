@@ -1,0 +1,411 @@
+{
+  "segmenter": "pointnet",
+  "generated_at": "2026-12-03T14:14:46+00:00",
+  "hardware": {
+    "platform": "Linux-6.8.0-1055-gke-x86_64-with-glibc2.41",
+    "processor": "x86_64",
+    "python": "3.13.15",
+    "cpu_count": 4,
+    "torch": "2.15.0+cpu",
+    "cuda": false,
+    "numpy": "2.2.6"
+  },
+  "config": {
+    "foveation": [
+      {
+        "cell_size_m": 0.05,
+        "inner_radius_m": 0.0,
+        "outer_radius_m": 10.0
+      },
+      {
+        "cell_size_m": 0.1,
+        "inner_radius_m": 10.0,
+        "outer_radius_m": 50.0
+      },
+      {
+        "cell_size_m": 0.5,
+        "inner_radius_m": 50.0,
+        "outer_radius_m": 100.0
+      }
+    ],
+    "max_range_m": 100.0,
+    "source": {
+      "kind": "synthetic",
+      "scenario": "urban",
+      "beams": 32,
+      "azimuth_bins": 1024,
+      "max_range": 100.0,
+      "objects": {
+        "building": 16,
+        "wall": 5,
+        "pole": 72,
+        "vegetation": 40,
+        "vehicle": 36,
+        "pedestrian": 16
+      }
+    },
+    "model": {
+      "arch": "pointnet",
+      "checkpoint": "artifacts/checkpoints/best_pointnet.pt",
+      "hidden": 64,
+      "max_points": 65536
+    },
+    "frames": 60
+  },
+  "latency": {
+    "total": {
+      "mean_ms": 208.01107674997183,
+      "p50_ms": 202.04248599839048,
+      "p95_ms": 286.29813799925614,
+      "fps_mean": 4.807436294375777
+    },
+    "segmentation": {
+      "mean_ms": 124.33484229998915,
+      "p50_ms": 123.24882250322844,
+      "p95_ms": 140.15475300184335
+    },
+    "mapping": {
+      "mean_ms": 67.52545766660963,
+      "p50_ms": 72.76372349951998,
+      "p95_ms": 92.34653044877632
+    },
+    "preprocess": {
+      "mean_ms": 15.172315166758684,
+      "p50_ms": 0.15117500151973218,
+      "p95_ms": 84.7914580022916
+    },
+    "render": {
+      "mean_ms": 112.03950734889077,
+      "p50_ms": 101.264828001149,
+      "p95_ms": 156.35104949651577
+    },
+    "scan_generation": {
+      "mean_ms": 67.38421358301518,
+      "p50_ms": 67.08478900327464,
+      "p95_ms": 83.9917709970905
+    },
+    "detail": {}
+  },
+  "throughput": {
+    "pipeline_fps": 4.807436294375777,
+    "end_to_end_fps": 2.5810794641659904
+  },
+  "memory": {
+    "map_bytes": 28003201.0,
+    "map_kib": 27346.8759765625,
+    "cells": 233963,
+    "mean_cell_size_m": 0.09639836102724075,
+    "uniform_5cm_bytes": 256000000.0,
+    "voxel3d_5cm_bytes": 46080000000.0,
+    "savings_vs_uniform": 0.89061249609375,
+    "savings_vs_voxel3d": 0.9993922916449652,
+    "compression_vs_uniform": 9.141812037845245,
+    "compression_vs_voxel3d": 1645.526166812144,
+    "bandwidth_kib_s": 131468.3641075196,
+    "bytes_per_cell": 119.69072460175327,
+    "cells_per_level": [
+      70197,
+      157098,
+      6668
+    ],
+    "dense_foveated_cells": 1240000,
+    "reduction_vs_uniform": 9.141812037845245,
+    "reduction_vs_voxel3d": 1645.526166812144
+  },
+  "segmentation": {
+    "accuracy": 0.9905712408458067,
+    "miou": 0.7953194002491167,
+    "macro_f1": 0.8398822693201436,
+    "per_class": [
+      {
+        "class": 0,
+        "name": "unknown",
+        "support": 0,
+        "predicted": 0,
+        "iou": null,
+        "precision": 0.0,
+        "recall": 0.0
+      },
+      {
+        "class": 1,
+        "name": "road",
+        "support": 383112,
+        "predicted": 383675,
+        "iou": 0.9979233543169217,
+        "precision": 0.9982276666449469,
+        "recall": 0.9996946062770156
+      },
+      {
+        "class": 2,
+        "name": "sidewalk",
+        "support": 98452,
+        "predicted": 99413,
+        "iou": 0.99019312009656,
+        "precision": 0.9902628428877511,
+        "recall": 0.9999288993621257
+      },
+      {
+        "class": 3,
+        "name": "terrain",
+        "support": 55831,
+        "predicted": 55602,
+        "iou": 0.9795178796653226,
+        "precision": 0.9916909463688357,
+        "recall": 0.9876233633644391
+      },
+      {
+        "class": 4,
+        "name": "building",
+        "support": 210375,
+        "predicted": 213288,
+        "iou": 0.9857837898644468,
+        "precision": 0.9860611004838529,
+        "recall": 0.9997147950089127
+      },
+      {
+        "class": 5,
+        "name": "wall",
+        "support": 7960,
+        "predicted": 2001,
+        "iou": 0.25059635907093536,
+        "precision": 0.9975012493753124,
+        "recall": 0.2507537688442211
+      },
+      {
+        "class": 6,
+        "name": "pole",
+        "support": 22700,
+        "predicted": 22624,
+        "iou": 0.989814733514795,
+        "precision": 0.996552333804809,
+        "recall": 0.993215859030837
+      },
+      {
+        "class": 7,
+        "name": "vegetation",
+        "support": 21067,
+        "predicted": 20650,
+        "iou": 0.9782340667678301,
+        "precision": 0.9989830508474576,
+        "recall": 0.9792091897280106
+      },
+      {
+        "class": 8,
+        "name": "vehicle",
+        "support": 34398,
+        "predicted": 34321,
+        "iou": 0.9858112989452391,
+        "precision": 0.993968707205501,
+        "recall": 0.9917437060294203
+      },
+      {
+        "class": 9,
+        "name": "pedestrian",
+        "support": 149,
+        "predicted": 2470,
+        "iou": 0.0,
+        "precision": 0.0,
+        "recall": 0.0
+      }
+    ],
+    "confusion": [
+      [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        382995,
+        0,
+        117,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        98445,
+        3,
+        0,
+        0,
+        0,
+        2,
+        0,
+        2
+      ],
+      [
+        0,
+        680,
+        11,
+        55140,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        3,
+        0,
+        210315,
+        2,
+        0,
+        0,
+        53,
+        2
+      ],
+      [
+        0,
+        0,
+        856,
+        0,
+        2624,
+        1996,
+        0,
+        19,
+        0,
+        2465
+      ],
+      [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        22546,
+        0,
+        154,
+        0
+      ],
+      [
+        0,
+        0,
+        96,
+        342,
+        0,
+        0,
+        0,
+        20629,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        0,
+        205,
+        0,
+        78,
+        0,
+        34114,
+        1
+      ],
+      [
+        0,
+        0,
+        2,
+        0,
+        144,
+        3,
+        0,
+        0,
+        0,
+        0
+      ]
+    ]
+  },
+  "segmentation_by_distance": [
+    {
+      "range_m": [
+        0,
+        10.0
+      ],
+      "accuracy": 0.9761467889908257,
+      "miou": 0.4382512586507617
+    },
+    {
+      "range_m": [
+        10,
+        20.0
+      ],
+      "accuracy": 0.9668141592920354,
+      "miou": 0.6821257590616487
+    },
+    {
+      "range_m": [
+        20,
+        30.0
+      ],
+      "accuracy": 0.9872063968015992,
+      "miou": 0.7985223382266071
+    },
+    {
+      "range_m": [
+        30,
+        40.0
+      ],
+      "accuracy": 0.9978802523440213,
+      "miou": 0.6616030709826527
+    },
+    {
+      "range_m": [
+        50,
+        100.0
+      ],
+      "accuracy": 0.9890399890630305,
+      "miou": 0.7940175881555144
+    }
+  ],
+  "map_accuracy": {
+    "cells": 157577.66666666666,
+    "ground_cells": 150782.5,
+    "height_mae": 0.14459416899294542,
+    "height_rmse": 0.6266019730260406,
+    "height_within_tolerance": 0.9393141337452257,
+    "label_accuracy": 0.9382079615735207,
+    "obstacle_iou": 0.42918435527019533
+  },
+  "foveation_levels": [
+    {
+      "level": 0,
+      "cell_size_m": 0.05,
+      "inner_radius_m": 0.0,
+      "outer_radius_m": 10.0,
+      "dense_cells": 160000,
+      "occupied_cells": 70197
+    },
+    {
+      "level": 1,
+      "cell_size_m": 0.1,
+      "inner_radius_m": 10.0,
+      "outer_radius_m": 50.0,
+      "dense_cells": 960000,
+      "occupied_cells": 157098
+    },
+    {
+      "level": 2,
+      "cell_size_m": 0.5,
+      "inner_radius_m": 50.0,
+      "outer_radius_m": 100.0,
+      "dense_cells": 120000,
+      "occupied_cells": 6668
+    }
+  ]
+}

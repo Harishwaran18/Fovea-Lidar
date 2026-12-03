@@ -1,0 +1,16 @@
+# Sparse-convolution variant (higher capacity, slower on CPU)
+train:
+  frames: 480
+  val_frames: 96
+  epochs: 14
+  batch_size: 4
+  lr: 0.002
+  max_points: 16384
+  val_every: 2
+  seed: 7
+
+model:
+  arch: sparseconv
+  voxel_size: 0.15
+  max_points: 16384
+  device: cpu

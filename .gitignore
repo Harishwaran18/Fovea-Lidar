@@ -1,0 +1,37 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+.venv/
+venv/
+.env
+
+# Tooling caches
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+htmlcov/
+
+# Runtime output
+artifacts/*
+# ...except the small pretrained checkpoint shipped with the repo
+!artifacts/checkpoints/
+artifacts/checkpoints/*
+!artifacts/checkpoints/best_pointnet.pt
+!artifacts/checkpoints/history_pointnet.json
+runs/
+outputs/
+*.log
+*.npz.tmp
+.agent_tmp/
+
+# Large data (download separately)
+data/
+datasets/
+*.bag
+*.pcd

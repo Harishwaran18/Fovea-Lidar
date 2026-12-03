@@ -1,0 +1,18 @@
+# Low-latency configuration for laptops / demo machines
+foveation:
+  cell_sizes: [0.10, 0.50]
+  radii: [8.0, 100.0]
+
+model:
+  arch: classical
+
+dashboard:
+  fps: 20.0
+  width: 768
+  height: 768
+  extent: 80.0
+
+source:
+  kind: synthetic
+  beams: 16
+  azimuth_bins: 512

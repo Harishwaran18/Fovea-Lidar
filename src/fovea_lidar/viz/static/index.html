@@ -1,0 +1,356 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Fovea-Lidar - real-time foveated 2.5D semantic map</title>
+<style>
+  :root {
+    --bg: #0b0d12; --panel: #12151d; --panel-2: #171b25; --line: #232838;
+    --text: #e7ecf5; --muted: #8d97ab; --accent: #5aa9ff; --good: #35d399;
+    --warn: #ffb84d; --bad: #ff5c6c;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+    font-family: ui-sans-serif, -apple-system, "Segoe UI", Inter, Roboto, sans-serif; }
+  body { display: flex; flex-direction: column; overflow: hidden; }
+  header { display: flex; align-items: center; gap: 16px; padding: 14px 20px;
+    border-bottom: 1px solid var(--line); background: linear-gradient(180deg, #141826, #0e1119); }
+  .logo { width: 30px; height: 30px; border-radius: 9px; background:
+    radial-gradient(circle at 32% 32%, #7fd1ff, #2f6df0 55%, #16224a); box-shadow: 0 0 18px #2f6df066; }
+  h1 { font-size: 16px; margin: 0; letter-spacing: .2px; font-weight: 650; }
+  h1 span { color: var(--muted); font-weight: 450; }
+  .spacer { flex: 1; }
+  .pill { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px;
+    padding: 5px 10px; border: 1px solid var(--line); border-radius: 999px; color: var(--muted);
+    display: inline-flex; align-items: center; gap: 7px; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--good); box-shadow: 0 0 8px var(--good); }
+  .dot.paused { background: var(--warn); box-shadow: 0 0 8px var(--warn); }
+  main { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) 356px; min-height: 0; }
+  #stage { position: relative; display: flex; align-items: center; justify-content: center; padding: 18px; min-height: 0; }
+  #map { max-width: 100%; max-height: 100%; border-radius: 14px; border: 1px solid var(--line);
+    background: #0b0d12; box-shadow: 0 22px 60px #00000066; }
+  #overlay { position: absolute; left: 32px; bottom: 32px; display: flex; gap: 10px; flex-wrap: wrap; max-width: 62%; }
+  .chip { background: #0e121ccc; border: 1px solid var(--line); border-radius: 10px; padding: 7px 11px;
+    font-size: 12px; color: var(--muted); backdrop-filter: blur(8px); }
+  .chip b { color: var(--text); font-weight: 600; font-family: ui-monospace, monospace; }
+  aside { border-left: 1px solid var(--line); background: var(--panel); padding: 16px; overflow-y: auto;
+    display: flex; flex-direction: column; gap: 14px; }
+  .card { background: var(--panel-2); border: 1px solid var(--line); border-radius: 14px; padding: 13px 14px; }
+  .card h2 { margin: 0 0 10px; font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: var(--muted);
+    font-weight: 600; }
+  .row { display: flex; justify-content: space-between; align-items: baseline; font-size: 13px; padding: 3px 0; }
+  .row span:last-child { font-family: ui-monospace, monospace; color: var(--text); }
+  .row span:first-child { color: var(--muted); }
+  .big { font-family: ui-monospace, monospace; font-size: 30px; font-weight: 650; letter-spacing: -.5px; }
+  .big small { font-size: 12px; color: var(--muted); font-weight: 500; margin-left: 4px; }
+  .bar { height: 6px; border-radius: 4px; background: #222838; overflow: hidden; margin-top: 3px; }
+  .bar > i { display: block; height: 100%; background: linear-gradient(90deg, #2f6df0, #6fd0ff); border-radius: 4px; }
+  .bar.good > i { background: linear-gradient(90deg, #19a870, #4ee6a5); }
+  .bar.warn > i { background: linear-gradient(90deg, #c98118, #ffc266); }
+  .bar.bad > i { background: linear-gradient(90deg, #c0392b, #ff7a7a); }
+  .legend { display: grid; grid-template-columns: 1fr 1fr; gap: 5px 10px; }
+  .legend div { display: flex; align-items: center; gap: 7px; font-size: 11.5px; color: var(--muted); }
+  .sw { width: 10px; height: 10px; border-radius: 3px; flex: 0 0 auto; }
+  .legend b { margin-left: auto; color: var(--text); font-family: ui-monospace, monospace; font-weight: 500; font-size: 11px; }
+  .levels { display: flex; flex-direction: column; gap: 7px; }
+  .level { display: grid; grid-template-columns: 74px 1fr 58px; gap: 8px; align-items: center; font-size: 11.5px;
+    color: var(--muted); font-family: ui-monospace, monospace; }
+  .level .track { height: 8px; background: #222838; border-radius: 4px; overflow: hidden; }
+  .level .track > i { display: block; height: 100%; background: linear-gradient(90deg, #5aa9ff, #9be0ff); }
+  footer { display: flex; align-items: center; gap: 10px; padding: 12px 18px; border-top: 1px solid var(--line);
+    background: #0e1119; flex-wrap: wrap; }
+  button, select, label.toggle { background: #1a1f2c; color: var(--text); border: 1px solid var(--line);
+    border-radius: 10px; padding: 8px 12px; font-size: 12.5px; cursor: pointer; transition: .15s; }
+  button:hover, select:hover, label.toggle:hover { border-color: #38405a; background: #212737; }
+  button.active { background: #1d3a63; border-color: #3f7bd6; color: #cfe4ff; }
+  .seg { display: flex; gap: 4px; background: #12151d; border: 1px solid var(--line); border-radius: 12px; padding: 4px; }
+  .seg button { border: 0; background: transparent; padding: 6px 10px; }
+  .seg button.active { background: #1d3a63; }
+  label.toggle { display: inline-flex; align-items: center; gap: 8px; }
+  input[type=range] { width: 130px; accent-color: var(--accent); }
+  #spark { width: 100%; height: 46px; display: block; }
+  .muted { color: var(--muted); font-size: 11.5px; line-height: 1.5; }
+  .kbd { font-family: ui-monospace, monospace; font-size: 10.5px; border: 1px solid var(--line);
+    padding: 1px 5px; border-radius: 5px; color: var(--muted); }
+  @media (max-width: 1080px) { main { grid-template-columns: 1fr; } aside { display: none; } }
+</style>
+</head>
+<body>
+<header>
+  <div class="logo"></div>
+  <h1>Fovea-Lidar <span>foveated 2.5D semantic mapping</span></h1>
+  <div class="spacer"></div>
+  <div class="pill" id="source-pill">source: synthetic</div>
+  <div class="pill" id="status-pill"><span class="dot" id="status-dot"></span><span id="status-text">live</span></div>
+</header>
+
+<main>
+  <section id="stage">
+    <canvas id="map" width="900" height="900"></canvas>
+    <div id="overlay">
+      <div class="chip">cells <b id="c-cells">0</b></div>
+      <div class="chip">mean cell <b id="c-cell">0 m</b></div>
+      <div class="chip">points <b id="c-points">0</b></div>
+      <div class="chip">map memory <b id="c-mem">0 KiB</b></div>
+      <div class="chip"><b id="c-comp">0x</b> smaller than uniform 5 cm</div>
+    </div>
+  </section>
+
+  <aside>
+    <div class="card">
+      <h2>Throughput</h2>
+      <div class="big"><span id="fps">0</span><small>FPS</small></div>
+      <div class="row"><span>frame</span><span id="ms">0 ms</span></div>
+      <div class="bar good" id="ms-bar-wrap" style="margin:4px 0 10px"><i id="ms-bar" style="width:0%"></i></div>
+      <canvas id="spark" width="320" height="46"></canvas>
+      <div class="row"><span>preprocess</span><span id="t-pre">-</span></div>
+      <div class="row"><span>segmentation</span><span id="t-seg">-</span></div>
+      <div class="row"><span>fusion + grid</span><span id="t-map">-</span></div>
+      <div class="row"><span>render / encode</span><span id="t-render">-</span></div>
+    </div>
+
+    <div class="card">
+      <h2>Memory footprint</h2>
+      <div class="row"><span>foveated map</span><span id="m-map">0 KiB</span></div>
+      <div class="bar good"><i id="m-map-bar"></i></div>
+      <div class="row" style="margin-top:8px"><span>uniform 2.5D @5 cm</span><span id="m-uni">0 MiB</span></div>
+      <div class="bar warn"><i id="m-uni-bar"></i></div>
+      <div class="row" style="margin-top:8px"><span>uniform 3D @5 cm</span><span id="m-vox">0 GiB</span></div>
+      <div class="bar bad"><i id="m-vox-bar"></i></div>
+      <p class="muted" style="margin:10px 0 0">All three cover the same 200 m x 200 m x 9 m volume.</p>
+    </div>
+
+    <div class="card">
+      <h2>Cells per foveation ring</h2>
+      <div class="levels" id="levels"></div>
+    </div>
+
+    <div class="card">
+      <h2>Semantic layers <span id="conf" style="float:right;color:var(--muted);text-transform:none;letter-spacing:0">conf 0</span></h2>
+      <div class="legend" id="legend"></div>
+    </div>
+
+    <div class="card">
+      <h2>Scene</h2>
+      <div class="row"><span>drivable cells</span><span id="s-drive">0</span></div>
+      <div class="row"><span>obstacle cells</span><span id="s-obs">0</span></div>
+      <div class="row"><span>dynamic cells</span><span id="s-dyn">0</span></div>
+      <div class="row"><span>segmenter</span><span id="s-seg">-</span></div>
+    </div>
+  </aside>
+</main>
+
+<footer>
+  <div class="seg" id="modes"></div>
+  <label class="toggle">range <input type="range" id="extent" min="10" max="120" step="5" value="100" />
+    <span id="extent-val" style="font-family:ui-monospace,monospace">100 m</span></label>
+  <label class="toggle"><input type="checkbox" id="rings" checked /> rings</label>
+  <select id="foveation" title="foveation preset"></select>
+  <select id="segmenter" title="segmenter">
+    <option value="classical">classical</option>
+    <option value="torch">neural (checkpoint)</option>
+  </select>
+  <button id="pause">Pause</button>
+  <button id="reset">Reset</button>
+  <div class="spacer"></div>
+  <span class="muted"><span class="kbd">space</span> pause &nbsp; <span class="kbd">1-7</span> layers</span>
+</footer>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const canvas = $('map'), ctx = canvas.getContext('2d');
+  let ws = null, lastStats = null, paused = false, modes = [], classes = [], extent = 100, segSynced = false;
+  let pendingText = null, lastFrameTime = performance.now(), frameTimes = [];
+
+  const fmt = (n) => n >= 1e6 ? (n/1e6).toFixed(2)+'M' : n >= 1e3 ? (n/1e3).toFixed(1)+'k' : String(n);
+  const ms = (v) => (v === undefined || v === null || isNaN(v)) ? '-' : v.toFixed(1) + ' ms';
+
+  async function boot() {
+    const cfg = await (await fetch('/api/config')).json();
+    modes = cfg.modes; classes = cfg.classes;
+    buildModeButtons(); buildLegend(); buildFoveation(cfg);
+    extent = cfg.dashboard.extent; $('extent').value = extent;
+    $('extent-val').textContent = Math.round(extent) + ' m';
+    if (cfg.model && cfg.model.arch) $('s-seg').textContent = cfg.model.arch;
+    if (cfg.model && !cfg.model.checkpoint) {
+      const o = $('segmenter').querySelector('option[value=torch]');
+      o.textContent = 'neural (no checkpoint)'; o.disabled = true;
+    }
+    connect();
+    startPolling();
+  }
+
+  function buildModeButtons() {
+    const box = $('modes');
+    modes.forEach((m, i) => {
+      const b = document.createElement('button');
+      b.textContent = m;
+      b.dataset.mode = m;
+      if (i === 0) b.classList.add('active');
+      b.onclick = () => setControl('mode', m);
+      box.appendChild(b);
+    });
+  }
+
+  function buildLegend() {
+    const box = $('legend');
+    classes.forEach((c) => {
+      const d = document.createElement('div');
+      d.innerHTML = `<span class="sw" style="background:rgb(${c.color.join(',')})"></span>${c.name}<b id="cls-${c.id}">0</b>`;
+      box.appendChild(d);
+    });
+  }
+
+  function buildFoveation(cfg) {
+    const sel = $('foveation');
+    Object.keys(cfg.presets).forEach((k) => {
+      const o = document.createElement('option'); o.value = k; o.textContent = k; sel.appendChild(o);
+    });
+    sel.value = 'balanced';
+    sel.onchange = () => setControl('foveation', sel.value);
+    const box = $('levels');
+    (cfg.foveation.levels || []).forEach((lv) => {
+      const d = document.createElement('div');
+      d.className = 'level';
+      d.innerHTML = `<span>${Math.round(lv.cell_size_m*100)} cm</span><span class="track"><i id="lvl-${lv.level}" style="width:0%"></i></span><span id="lvl-${lv.level}-n">0</span>`;
+      box.appendChild(d);
+    });
+  }
+
+  async function setControl(action, value) {
+    try {
+      await fetch('/api/control', { method: 'POST', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({ action, value }) });
+    } catch (e) { console.warn(e); }
+    if (action === 'mode') {
+      document.querySelectorAll('#modes button').forEach(b => b.classList.toggle('active', b.dataset.mode === value));
+    }
+  }
+
+  function connect() {
+    const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+    ws = new WebSocket(`${proto}://${location.host}/ws`);
+    ws.binaryType = 'blob';
+    ws.onmessage = (ev) => {
+      if (typeof ev.data === 'string') { pendingText = JSON.parse(ev.data); }
+      else if (ev.data instanceof Blob) {
+        if (pendingText) { update(pendingText, ev.data); pendingText = null; }
+        else { drawBlob(ev.data); }
+      }
+    };
+    ws.onclose = () => { setTimeout(connect, 1200); };
+  }
+
+  function update(stats, blob) {
+    lastStats = stats;
+    paused = stats.running === false;
+    drawBlob(blob);
+    $('fps').textContent = (stats.fps || 0).toFixed(1);
+    $('ms').textContent = ms(stats.frame_ms);
+    const load = Math.min(100, (stats.frame_ms || 0) / 66.6 * 100);
+    $('ms-bar').style.width = load + '%';
+    $('ms-bar-wrap').className = 'bar ' + ((stats.frame_ms || 0) < 25 ? 'good' : (stats.frame_ms || 0) < 50 ? 'warn' : 'bad');
+    $('t-pre').textContent = ms(stats.preprocess_ms);
+    $('t-seg').textContent = ms(stats.segmentation_ms);
+    $('t-map').textContent = ms(stats.mapping_ms);
+    $('t-render').textContent = ms(stats.render_ms);
+    $('c-cells').textContent = fmt(stats.cells || 0);
+    $('c-cell').textContent = (stats.mean_cell_size_m || 0).toFixed(2) + ' m';
+    $('c-points').textContent = fmt(stats.points || 0);
+    $('c-mem').textContent = (stats.memory_kib || 0).toFixed(0) + ' KiB';
+    $('c-comp').textContent = (stats.compression_vs_uniform || 0).toFixed(0) + 'x';
+    $('m-map').textContent = (stats.memory_kib || 0).toFixed(0) + ' KiB';
+    $('m-uni').textContent = (stats.uniform_mib || 0).toFixed(1) + ' MiB';
+    $('m-vox').textContent = (stats.voxel_gib || 0).toFixed(2) + ' GiB';
+    const maxBytes = Math.max(1, (stats.voxel_gib || 1) * 1024 * 1024 * 1024);
+    $('m-map-bar').style.width = Math.max(0.5, (stats.memory_kib || 1) * 1024 / maxBytes * 100) + '%';
+    $('m-uni-bar').style.width = Math.max(0.5, (stats.uniform_mib || 0) * 1048576 / maxBytes * 100) + '%';
+    $('m-vox-bar').style.width = '100%';
+    const levels = stats.cells_per_level || [];
+    const maxLevel = Math.max(1, ...levels);
+    levels.forEach((n, i) => {
+      const bar = $('lvl-' + i), lbl = $('lvl-' + i + '-n');
+      if (bar) bar.style.width = (n / maxLevel * 100).toFixed(1) + '%';
+      if (lbl) lbl.textContent = fmt(n);
+    });
+    (stats.classes || []).forEach((n, i) => { const el = $('cls-' + i); if (el) el.textContent = fmt(n); });
+    $('conf').textContent = 'conf ' + (stats.confidence || 0).toFixed(2);
+    $('s-drive').textContent = fmt(stats.drivable_cells || 0);
+    $('s-obs').textContent = fmt(stats.obstacle_cells || 0);
+    $('s-dyn').textContent = fmt(stats.dynamic_cells || 0);
+    if (stats.segmenter) {
+      $('s-seg').textContent = stats.segmenter;
+      if (!segSynced) {
+        segSynced = true;
+        $('segmenter').value = stats.segmenter.startsWith('Torch') ? 'torch' : 'classical';
+      }
+    }
+    if (stats.source && stats.source.kind) $('source-pill').textContent = 'source: ' + stats.source.kind;
+    $('status-dot').className = 'dot' + (paused ? ' paused' : '');
+    $('status-text').textContent = paused ? 'paused' : 'live';
+    $('pause').textContent = paused ? 'Resume' : 'Pause';
+    frameTimes.push(stats.fps || 0); if (frameTimes.length > 120) frameTimes.shift();
+    drawSpark();
+  }
+
+  function drawSpark() {
+    const c = $('spark'), g = c.getContext('2d');
+    g.clearRect(0, 0, c.width, c.height);
+    if (frameTimes.length < 2) return;
+    const max = Math.max(30, ...frameTimes);
+    g.beginPath();
+    frameTimes.forEach((v, i) => {
+      const x = i / (frameTimes.length - 1) * c.width;
+      const y = c.height - (v / max) * (c.height - 6) - 3;
+      i ? g.lineTo(x, y) : g.moveTo(x, y);
+    });
+    g.strokeStyle = '#5aa9ff'; g.lineWidth = 1.6; g.stroke();
+    g.lineTo(c.width, c.height); g.lineTo(0, c.height); g.closePath();
+    const grad = g.createLinearGradient(0, 0, 0, c.height);
+    grad.addColorStop(0, '#5aa9ff33'); grad.addColorStop(1, '#5aa9ff00');
+    g.fillStyle = grad; g.fill();
+  }
+
+  async function drawBlob(blob) {
+    try {
+      const bmp = await createImageBitmap(blob);
+      if (canvas.width !== bmp.width) { canvas.width = bmp.width; canvas.height = bmp.height; }
+      ctx.drawImage(bmp, 0, 0);
+      if (bmp.close) bmp.close();
+      lastFrameTime = performance.now();
+    } catch (e) { /* partial frame */ }
+  }
+
+  function startPolling() {
+    setInterval(async () => {
+      if (ws && ws.readyState === WebSocket.OPEN && lastStats) return;
+      try {
+        const s = await (await fetch('/api/stats')).json();
+        const b = await (await fetch('/api/snapshot.png')).blob();
+        update(s, b);
+      } catch (e) { /* offline */ }
+    }, 800);
+  }
+
+  $('extent').oninput = (e) => {
+    extent = +e.target.value; $('extent-val').textContent = extent + ' m';
+    setControl('extent', extent);
+  };
+  $('rings').onchange = (e) => setControl('rings', e.target.checked);
+  $('pause').onclick = () => setControl('toggle');
+  $('reset').onclick = () => setControl('reset');
+  $('segmenter').onchange = (e) => setControl('segmenter', e.target.value);
+
+  window.addEventListener('keydown', (e) => {
+    if (e.code === 'Space') { e.preventDefault(); setControl('toggle'); }
+    const n = parseInt(e.key, 10);
+    if (n >= 1 && n <= modes.length) setControl('mode', modes[n - 1]);
+  });
+
+  boot();
+})();
+</script>
+</body>
+</html>
