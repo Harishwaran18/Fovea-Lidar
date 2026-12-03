@@ -76,7 +76,8 @@ def slerp(q0: np.ndarray, q1: np.ndarray, alpha: float) -> np.ndarray:
         dot = -dot
     if dot > 0.9995:
         out = a + alpha * (b - a)
-        return out / max(np.linalg.norm(out), 1e-12)
+        norm = float(np.linalg.norm(out))
+        return out / max(norm, 1e-12)
     theta = np.arccos(np.clip(dot, -1.0, 1.0))
     sin_theta = np.sin(theta)
     return (np.sin((1 - alpha) * theta) * a + np.sin(alpha * theta) * b) / sin_theta
