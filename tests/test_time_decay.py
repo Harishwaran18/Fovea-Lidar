@@ -71,6 +71,8 @@ def test_map_payload_roundtrip():
     )
     snapshot = elevation.update(cloud, cloud.labels, timestamp=1.5)
     for fmt in ("npz", "msgpack"):
+        if fmt == "msgpack":
+            pytest.importorskip("msgpack")
         payload = snapshot.to_payload(fmt)
         restored = type(snapshot).from_payload(payload, fmt)
         assert restored.n_cells == snapshot.n_cells
