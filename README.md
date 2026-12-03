@@ -9,7 +9,7 @@
   <img alt="ci" src="https://github.com/Harishwaran18/Fovea-Lidar/actions/workflows/ci.yml/badge.svg" />
   <img alt="python" src="https://img.shields.io/badge/python-3.10%2B-3572A5" />
   <img alt="license" src="https://img.shields.io/badge/license-Apache--2.0-blue" />
-  <img alt="tests" src="https://img.shields.io/badge/tests-100%20passing-brightgreen" />
+  <img alt="tests" src="https://img.shields.io/badge/tests-101%20passing-brightgreen" />
 </p>
 
 ---
@@ -138,6 +138,10 @@ how to record/replay a drive.
 | `fovea-lidar benchmark` | latency, throughput, memory and accuracy report (JSON + Markdown) |
 | `fovea-lidar carla` | stream a live CARLA LiDAR into the dashboard |
 
+`--checkpoint` picks the architecture from the file itself, so
+`fovea-lidar serve --checkpoint model.pt` never silently falls back to the
+baseline. Pass `--arch` only to override it.
+
 ## Python API
 
 ```python
@@ -186,7 +190,7 @@ src/fovea_lidar/
   io/          cloud.py (npz/npy/bin/ply) · replay.py
   pipeline.py  config.py  geometry.py  metrics.py  benchmarks.py  labels.py  types.py  cli.py
 configs/       default · fast · train_synthetic · train_sparseconv
-tests/         100 tests: projection invariants, fusion, models, dashboard, CLI
+tests/         101 tests: projection invariants, fusion, models, dashboard, CLI
 benchmarks/    runner + figure generator + generated results
 docs/          architecture · CARLA · benchmarks · assets
 ```

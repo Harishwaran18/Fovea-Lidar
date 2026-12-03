@@ -34,6 +34,30 @@ def _load(config: str | None, overrides: list[str] | None = None) -> AppConfig:
     return cfg
 
 
+def _checkpoint_arch(path: str) -> str:
+    """Architecture recorded inside a checkpoint payload."""
+    try:
+        import torch
+
+        payload = torch.load(path, map_location="cpu", weights_only=False)
+    except Exception:  # pragma: no cover - torch missing or unreadable file
+        return "pointnet"
+    return str(payload.get("arch", "pointnet"))
+
+
+def _model_overrides(checkpoint: str | None, arch: str | None, device: str | None) -> dict[str, Any]:
+    """A checkpoint carries its own architecture, so ``--checkpoint`` is enough."""
+    overrides: dict[str, Any] = {}
+    if checkpoint:
+        overrides["model.checkpoint"] = checkpoint
+        overrides["model.arch"] = arch or _checkpoint_arch(checkpoint)
+    elif arch:
+        overrides["model.arch"] = arch
+    if device:
+        overrides["model.device"] = device
+    return overrides
+
+
 @app.command()
 def info(config: str | None = typer.Option(None, help="YAML config file")) -> None:
     """Print the foveation schedule and pipeline configuration."""
@@ -145,6 +169,7 @@ def serve(
         overrides["model.device"] = device
     if checkpoint:
         overrides["model.checkpoint"] = checkpoint
+        overrides["model.arch"] = _checkpoint_arch(checkpoint)
     if overrides:
         cfg = cfg.replace(**overrides)
     from .viz.dashboard import run
@@ -221,25 +246,15 @@ def train(
 def evaluate(
     config: str | None = typer.Option(None),
     frames: int = typer.Option(60),
-    checkpoint: str | None = typer.Option(None),
-    arch: str = typer.Option("classical"),
+    checkpoint: str | None = typer.Option(None, help="checkpoint; its architecture is used"),
+    arch: str | None = typer.Option(None, help="classical | pointnet | pointnet2 | sparseconv"),
     out: str = typer.Option("artifacts/eval.json"),
     device: str | None = typer.Option(None),
 ) -> None:
     """Evaluate a segmenter + the resulting map on labelled sweeps."""
     from .benchmarks import run_segmentation_eval
 
-    cfg = _load(config)
-    overrides: dict[str, Any] = {}
-    if checkpoint:
-        overrides["model.checkpoint"] = checkpoint
-        overrides["model.arch"] = arch
-    else:
-        overrides["model.arch"] = arch
-    if device:
-        overrides["model.device"] = device
-    if overrides:
-        cfg = cfg.replace(**overrides)
+    cfg = _load(config).replace(**_model_overrides(checkpoint, arch, device))
     report = run_segmentation_eval(cfg, frames=frames)
     Path(out).parent.mkdir(parents=True, exist_ok=True)
     Path(out).write_text(json.dumps(report, indent=2), encoding="utf-8")
@@ -252,20 +267,14 @@ def benchmark(
     config: str | None = typer.Option(None),
     frames: int = typer.Option(60),
     out: str = typer.Option("benchmarks"),
-    arch: str = typer.Option("classical"),
-    checkpoint: str | None = typer.Option(None),
+    arch: str | None = typer.Option(None, help="classical | pointnet | pointnet2 | sparseconv"),
+    checkpoint: str | None = typer.Option(None, help="checkpoint; its architecture is used"),
     device: str | None = typer.Option(None),
 ) -> None:
     """Run the latency / memory / accuracy benchmark and write JSON + Markdown."""
     from .benchmarks import run_benchmark
 
-    cfg = _load(config)
-    overrides: dict[str, Any] = {"model.arch": arch}
-    if checkpoint:
-        overrides["model.checkpoint"] = checkpoint
-    if device:
-        overrides["model.device"] = device
-    cfg = cfg.replace(**overrides)
+    cfg = _load(config).replace(**_model_overrides(checkpoint, arch, device))
     report = run_benchmark(cfg, frames=frames, out_dir=out)
     console.print(f"latency p50 {report['latency']['total']['p50_ms']:.1f} ms  "
                   f"({report['latency']['total']['fps_mean']:.1f} fps)")
