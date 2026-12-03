@@ -25,7 +25,7 @@ def load_cloud(path: str | Path) -> PointCloud:
     elif suffix in {".npy"}:
         xyz, intensity, labels = _split_array(np.load(path, allow_pickle=False))
     elif suffix in {".bin"}:
-        arr = np.fromfile(path, dtype=np.float32)
+        arr: np.ndarray = np.fromfile(path, dtype=np.float32)
         if arr.size % 4 == 0:
             arr = arr.reshape(-1, 4)
         else:
@@ -116,6 +116,7 @@ def read_ply(path: str | Path) -> tuple[np.ndarray, np.ndarray | None, np.ndarra
             props.append((parts[2], parts[1]))
 
     names = [p[0] for p in props]
+    values: np.ndarray
     if fmt == "ascii":
         values = np.fromstring(raw[data_start:].decode("ascii", errors="ignore"), sep=" ")
         values = values.reshape(count, len(props))
