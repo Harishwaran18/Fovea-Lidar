@@ -341,3 +341,47 @@ def render_results_markdown(report: dict[str, Any]) -> str:
 
 
 __all__ = ["render_results_markdown", "run_benchmark", "run_segmentation_eval"]
+
+
+def run_realtime_benchmark(
+    cfg: AppConfig, frames: int = 60, out_dir: str | Path = "benchmarks"
+) -> dict[str, Any]:
+    """Measure the live runner: pacing, drops and sweep-to-map latency."""
+    from .runtime.realtime import RealtimeRunner
+
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    runner = RealtimeRunner(cfg, target_hz=cfg.pipeline.target_hz)
+    stats = runner.run(max_frames=frames)
+    report = {
+        "generated_at": _dt.datetime.now(_dt.timezone.utc).isoformat(timespec="seconds"),
+        "hardware": _hardware(),
+        "config": {
+            "source": cfg.source.kind,
+            "target_hz": cfg.pipeline.target_hz,
+            "budget_ms": cfg.pipeline.max_latency_ms,
+            "segmenter": stats.get("segmenter"),
+        },
+        "frames": frames,
+        "stats": stats,
+        "passes_budget": bool(stats.get("within_budget", False)),
+    }
+    (out_dir / "realtime_results.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
+    lines = [
+        "# Real-time runner benchmark",
+        "",
+        f"Generated: {report['generated_at']}",
+        "",
+        "| metric | value |",
+        "| --- | --- |",
+        f"| input | {stats.get('input_hz', 0):.1f} Hz |",
+        f"| processed | {stats.get('process_hz', 0):.1f} Hz |",
+        f"| sweep-to-map p50 | {stats.get('sensor_to_map_ms_p50', 0):.1f} ms |",
+        f"| sweep-to-map p95 | {stats.get('sensor_to_map_ms_p95', 0):.1f} ms |",
+        f"| budget | {stats.get('latency_budget_ms', 0):.0f} ms |",
+        f"| dropped | {stats.get('dropped', 0)} |",
+        f"| invalid | {stats.get('invalid', 0)} |",
+        f"| within budget | {stats.get('within_budget')} |",
+    ]
+    (out_dir / "REALTIME.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return report

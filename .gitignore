@@ -29,9 +29,13 @@ outputs/
 *.log
 *.npz.tmp
 .agent_tmp/
+.agents_tmp/
 
 # Large data (download separately)
 data/
 datasets/
+!tests/data/
+!tests/data/drive_clip.npz
+!tests/data/drive_clip.json
 *.bag
 *.pcd

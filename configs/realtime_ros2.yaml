@@ -1,0 +1,38 @@
+# ROS 2 vehicle / robot: PointCloud2 + Odometry in, map topics out.
+foveation:
+  cell_sizes: [0.05, 0.10, 0.50]
+  radii: [10.0, 50.0, 100.0]
+
+model:
+  arch: classical
+  device: cpu
+
+pipeline:
+  max_points: 120000
+  queue_size: 4
+  drop_oldest: true
+  target_hz: 10.0
+  max_latency_ms: 100.0
+  deskew: true
+  validate_scans: true
+  min_points: 64
+  time_based_decay: true
+  fallback_to_classical: true
+
+output:
+  publish: true
+  transport: ros2
+  format: npz
+  rate_hz: 10.0
+  topic: /fovea/map
+
+source:
+  kind: ros2
+  topic: /lidar/points
+  pose_topic: /odometry
+  sensor_timeout_s: 2.0
+  max_scan_age_s: 0.5
+
+extrinsic:
+  lidar_to_base_xyz: [0.0, 0.0, 0.0]
+  lidar_to_base_rpy_deg: [0.0, 0.0, 0.0]

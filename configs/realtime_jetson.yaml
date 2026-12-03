@@ -1,0 +1,46 @@
+# Jetson Orin / arm64: 60 m fast preset, classical fallback, low render rate.
+foveation:
+  cell_sizes: [0.10, 0.50]
+  radii: [8.0, 100.0]
+
+model:
+  arch: classical
+  max_points: 32768
+  device: cpu
+
+pipeline:
+  max_points: 60000
+  queue_size: 3
+  drop_oldest: true
+  target_hz: 10.0
+  max_latency_ms: 100.0
+  deskew: true
+  validate_scans: true
+  min_points: 32
+  time_based_decay: true
+  fallback_to_classical: true
+  probe_segmenter: true
+
+output:
+  publish: true
+  transport: udp
+  format: msgpack
+  rate_hz: 5.0
+  host: 127.0.0.1
+  port: 7600
+
+source:
+  kind: udp
+  udp_host: 0.0.0.0
+  udp_port: 7502
+  udp_decoder: ouster
+  sensor_model: os1-64
+  udp_timeout_s: 1.0
+  sensor_timeout_s: 2.0
+  max_scan_age_s: 0.5
+
+dashboard:
+  fps: 5.0
+  width: 512
+  height: 512
+  extent: 60.0

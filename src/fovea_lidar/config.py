@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Union, get_args, get_origin, get_type_hints
 
+import numpy as np
 import yaml
 
 from .labels import NUM_CLASSES
@@ -130,7 +131,13 @@ class FoveationConfig:
 
 @dataclass(frozen=True)
 class MapConfig:
-    """Temporal 2.5D elevation-map behaviour."""
+    """Temporal 2.5D elevation-map behaviour.
+
+    The per-frame constants remain the fallback for sources without
+    timestamps. When timestamps are present and ``time_based_decay`` is on,
+    they are rescaled by ``dt / reference_dt`` so a 10 Hz and a 20 Hz recording
+    of the same drive produce the same map.
+    """
 
     ground_resolution: float = 1.0
     ground_percentile: float = 5.0
@@ -147,6 +154,10 @@ class MapConfig:
     max_height: float = 6.0
     min_height: float = -3.0
     recenter_distance: float = 2.5
+    reference_dt: float = 0.1
+    dynamic_decay_per_s: float | None = None
+    max_cell_age_s: float | None = None
+    time_based_decay: bool = True
 
     def __post_init__(self) -> None:
         if self.ground_resolution <= 0:
@@ -157,6 +168,12 @@ class MapConfig:
             raise ValueError("max_height must exceed min_height")
         if self.max_cell_age < 1:
             raise ValueError("max_cell_age must be >= 1")
+        if self.reference_dt <= 0:
+            raise ValueError("reference_dt must be positive")
+        if self.dynamic_decay_per_s is not None and not 0.0 < self.dynamic_decay_per_s <= 1.0:
+            raise ValueError("dynamic_decay_per_s must be in (0, 1]")
+        if self.max_cell_age_s is not None and self.max_cell_age_s <= 0:
+            raise ValueError("max_cell_age_s must be positive")
 
 
 @dataclass(frozen=True)
@@ -169,11 +186,34 @@ class ModelConfig:
     device: str = "auto"
     max_points: int = 65536
     voxel_size: float = 0.10
+    onnx_provider: str = "auto"
 
     def __post_init__(self) -> None:
-        allowed = {"pointnet", "pointnet2", "sparseconv", "classical"}
+        allowed = {"pointnet", "pointnet2", "sparseconv", "classical", "onnx"}
         if self.arch not in allowed:
             raise ValueError(f"arch must be one of {sorted(allowed)}, got {self.arch!r}")
+
+
+@dataclass(frozen=True)
+class ExtrinsicConfig:
+    """Rigid transform from the LiDAR frame to the vehicle base frame."""
+
+    lidar_to_base_xyz: tuple[float, float, float] = (0.0, 0.0, 0.0)
+    lidar_to_base_rpy_deg: tuple[float, float, float] = (0.0, 0.0, 0.0)
+
+    def as_matrix(self) -> np.ndarray:
+        """4x4 homogeneous ``base <- lidar`` transform."""
+        roll, pitch, yaw = (np.radians(v) for v in self.lidar_to_base_rpy_deg)
+        cr, sr = np.cos(roll), np.sin(roll)
+        cp, sp = np.cos(pitch), np.sin(pitch)
+        cy, sy = np.cos(yaw), np.sin(yaw)
+        rx = np.array([[1, 0, 0], [0, cr, -sr], [0, sr, cr]], dtype=np.float64)
+        ry = np.array([[cp, 0, sp], [0, 1, 0], [-sp, 0, cp]], dtype=np.float64)
+        rz = np.array([[cy, -sy, 0], [sy, cy, 0], [0, 0, 1]], dtype=np.float64)
+        pose = np.eye(4, dtype=np.float64)
+        pose[:3, :3] = rz @ ry @ rx
+        pose[:3, 3] = np.asarray(self.lidar_to_base_xyz, dtype=np.float64)
+        return pose
 
 
 @dataclass(frozen=True)
@@ -183,6 +223,47 @@ class PipelineConfig:
     use_ego_motion: bool = True
     keep_probabilities: bool = False
     warmup_frames: int = 2
+    queue_size: int = 4
+    drop_oldest: bool = True
+    target_hz: float = 10.0
+    max_latency_ms: float = 100.0
+    deskew: bool = False
+    time_based_decay: bool = True
+    validate_scans: bool = True
+    min_points: int = 0
+    fallback_to_classical: bool = True
+    probe_segmenter: bool = True
+
+    def __post_init__(self) -> None:
+        if self.queue_size < 1:
+            raise ValueError("queue_size must be >= 1")
+        if self.target_hz <= 0:
+            raise ValueError("target_hz must be positive")
+        if self.max_latency_ms <= 0:
+            raise ValueError("max_latency_ms must be positive")
+        if self.min_points < 0:
+            raise ValueError("min_points must be >= 0")
+
+
+@dataclass(frozen=True)
+class OutputConfig:
+    """Machine-readable map publication."""
+
+    publish: bool = False
+    transport: str = "udp"
+    format: str = "npz"
+    rate_hz: float = 5.0
+    host: str = "127.0.0.1"
+    port: int = 7600
+    topic: str = "/fovea/map"
+
+    def __post_init__(self) -> None:
+        if self.transport not in {"udp", "zmq", "ros2"}:
+            raise ValueError("output.transport must be 'udp', 'zmq' or 'ros2'")
+        if self.format not in {"npz", "msgpack"}:
+            raise ValueError("output.format must be 'npz' or 'msgpack'")
+        if self.rate_hz <= 0:
+            raise ValueError("output.rate_hz must be positive")
 
 
 @dataclass(frozen=True)
@@ -207,7 +288,7 @@ class DashboardConfig:
 
 @dataclass(frozen=True)
 class SourceConfig:
-    """Where scans come from: synthetic world, CARLA server, replay file."""
+    """Where scans come from: synthetic world, CARLA, replay, file or live UDP."""
 
     kind: str = "synthetic"
     seed: int = 7
@@ -223,13 +304,28 @@ class SourceConfig:
     azimuth_bins: int = 1024
     noise_std: float = 0.02
     dropout: float = 0.02
+    udp_host: str = "0.0.0.0"
+    udp_port: int = 7502
+    udp_decoder: str = "velodyne"
+    sensor_model: str = "auto"
+    topic: str = "/lidar/points"
+    pose_topic: str = "/odometry"
+    max_scan_age_s: float = 0.5
+    sensor_timeout_s: float = 2.0
+    udp_timeout_s: float = 1.0
 
     def __post_init__(self) -> None:
-        allowed = {"synthetic", "carla", "replay", "file"}
+        allowed = {"synthetic", "carla", "replay", "file", "udp", "frame", "ros2"}
         if self.kind not in allowed:
             raise ValueError(f"source.kind must be one of {sorted(allowed)}, got {self.kind!r}")
         if self.beams < 1 or self.azimuth_bins < 8:
             raise ValueError("beams must be >= 1 and azimuth_bins >= 8")
+        if self.udp_decoder not in {"velodyne", "ouster", "frame"}:
+            raise ValueError("source.udp_decoder must be 'velodyne', 'ouster' or 'frame'")
+        if not 0 < self.udp_port < 65536:
+            raise ValueError("source.udp_port must be a valid port")
+        if self.max_scan_age_s <= 0 or self.sensor_timeout_s <= 0 or self.udp_timeout_s <= 0:
+            raise ValueError("source timeouts must be positive")
 
 
 @dataclass(frozen=True)
@@ -263,6 +359,8 @@ class AppConfig:
     pipeline: PipelineConfig = field(default_factory=PipelineConfig)
     dashboard: DashboardConfig = field(default_factory=DashboardConfig)
     source: SourceConfig = field(default_factory=SourceConfig)
+    extrinsic: ExtrinsicConfig = field(default_factory=ExtrinsicConfig)
+    output: OutputConfig = field(default_factory=OutputConfig)
     seed: int = 7
 
     @classmethod
@@ -315,9 +413,11 @@ def dump_config(cfg: AppConfig) -> str:
 __all__ = [
     "AppConfig",
     "DashboardConfig",
+    "ExtrinsicConfig",
     "FoveationConfig",
     "MapConfig",
     "ModelConfig",
+    "OutputConfig",
     "PipelineConfig",
     "SourceConfig",
     "TrainConfig",

@@ -122,10 +122,87 @@ def _softmax(logits: np.ndarray) -> np.ndarray:
     return (exp / exp.sum(axis=-1, keepdims=True)).astype(np.float32)
 
 
+class OnnxSegmenter:
+    """ONNX Runtime inference with the same voxel propagation as the torch path."""
+
+    name = "onnx"
+
+    def __init__(
+        self,
+        path: str | Path,
+        provider: str = "auto",
+        max_points: int = 65536,
+        num_classes: int = NUM_CLASSES,
+        normalize: bool = True,
+    ) -> None:
+        try:
+            import onnxruntime as ort
+        except ImportError as exc:  # pragma: no cover - optional dependency
+            raise ImportError("OnnxSegmenter needs onnxruntime; install the [onnx] extra") from exc
+        self.path = str(path)
+        self.max_points = int(max_points)
+        self.num_classes = int(num_classes)
+        self.normalize = normalize
+        self.providers = self._select_providers(ort, provider)
+        self.session = ort.InferenceSession(self.path, providers=self.providers)
+        self.input_name = self.session.get_inputs()[0].name
+
+    @staticmethod
+    def _select_providers(ort: Any, requested: str) -> list[str]:
+        available = list(ort.get_available_providers())
+        if requested != "auto":
+            if requested not in available:
+                raise ValueError(f"ONNX provider {requested!r} unavailable; have {available}")
+            return [requested]
+        for candidate in ("TensorrtExecutionProvider", "CUDAExecutionProvider", "CPUExecutionProvider"):
+            if candidate in available:
+                return [candidate]
+        return ["CPUExecutionProvider"]
+
+    def _forward(self, feats: np.ndarray) -> np.ndarray:
+        batch = np.ascontiguousarray(feats[: self.max_points][None], dtype=np.float32)
+        logits = self.session.run(None, {self.input_name: batch})[0]
+        return np.asarray(logits, dtype=np.float32).reshape(-1, self.num_classes)
+
+    def predict_proba(self, cloud: PointCloud) -> np.ndarray:
+        n = len(cloud)
+        if n == 0:
+            return np.zeros((0, self.num_classes), np.float32)
+        if n <= self.max_points:
+            return _softmax(self._forward(cloud.features(normalize=self.normalize)))
+        idx, size = voxel_subsample_indices(cloud.xyz, self.max_points)
+        sub = PointCloud(
+            cloud.xyz[idx],
+            intensity=None if cloud.intensity is None else cloud.intensity[idx],
+        )
+        probs_sub = _softmax(self._forward(sub.features(normalize=self.normalize)))
+        keys_all = _voxel_keys(cloud.xyz, size)
+        keys_sub = keys_all[idx]
+        order = np.argsort(keys_sub)
+        sorted_keys = keys_sub[order]
+        pos = np.clip(np.searchsorted(sorted_keys, keys_all), 0, len(sorted_keys) - 1)
+        match = sorted_keys[pos] == keys_all
+        out = np.zeros((n, self.num_classes), np.float32)
+        out[match] = probs_sub[order[pos[match]]]
+        if not match.all():
+            out[~match] = probs_sub.mean(axis=0)
+        return out
+
+    def predict(self, cloud: PointCloud) -> np.ndarray:
+        return self.predict_proba(cloud).argmax(axis=1).astype(np.uint8)
+
+
 def make_segmenter(cfg: ModelConfig) -> Segmenter:
     """Build a segmenter from config, falling back to the classical baseline."""
     if cfg.arch == "classical" or not cfg.checkpoint:
         return ClassicalSegmenter()
+    if cfg.arch == "onnx" or str(cfg.checkpoint).endswith(".onnx"):
+        return OnnxSegmenter(
+            cfg.checkpoint,
+            provider=cfg.onnx_provider,
+            max_points=cfg.max_points,
+            num_classes=cfg.num_classes,
+        )
     device = cfg.device
     if device == "auto":
         try:
@@ -137,4 +214,4 @@ def make_segmenter(cfg: ModelConfig) -> Segmenter:
     return TorchSegmenter.from_checkpoint(cfg.checkpoint, device=device, max_points=cfg.max_points)
 
 
-__all__ = ["ClassicalSegmenter", "Segmenter", "TorchSegmenter", "make_segmenter"]
+__all__ = ["ClassicalSegmenter", "OnnxSegmenter", "Segmenter", "TorchSegmenter", "make_segmenter"]

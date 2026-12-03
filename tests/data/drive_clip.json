@@ -1,0 +1,11 @@
+{
+  "frames": 5,
+  "n_cells": 11509,
+  "cells_per_level": [
+    8047,
+    3462
+  ],
+  "mean_confidence": 0.957298,
+  "obstacle_cells": 1034,
+  "drivable_cells": 7511
+}

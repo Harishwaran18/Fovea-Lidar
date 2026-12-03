@@ -36,6 +36,8 @@ def _load(config: str | None, overrides: list[str] | None = None) -> AppConfig:
 
 def _checkpoint_arch(path: str) -> str:
     """Architecture recorded inside a checkpoint payload."""
+    if str(path).endswith(".onnx"):
+        return "onnx"
     try:
         import torch
 
@@ -247,7 +249,7 @@ def evaluate(
     config: str | None = typer.Option(None),
     frames: int = typer.Option(60),
     checkpoint: str | None = typer.Option(None, help="checkpoint; its architecture is used"),
-    arch: str | None = typer.Option(None, help="classical | pointnet | pointnet2 | sparseconv"),
+    arch: str | None = typer.Option(None, help="classical | pointnet | pointnet2 | sparseconv | onnx"),
     out: str = typer.Option("artifacts/eval.json"),
     device: str | None = typer.Option(None),
 ) -> None:
@@ -267,18 +269,141 @@ def benchmark(
     config: str | None = typer.Option(None),
     frames: int = typer.Option(60),
     out: str = typer.Option("benchmarks"),
-    arch: str | None = typer.Option(None, help="classical | pointnet | pointnet2 | sparseconv"),
+    arch: str | None = typer.Option(None, help="classical | pointnet | pointnet2 | sparseconv | onnx"),
     checkpoint: str | None = typer.Option(None, help="checkpoint; its architecture is used"),
     device: str | None = typer.Option(None),
+    realtime: bool = typer.Option(False, help="benchmark the live runner instead of the offline loop"),
 ) -> None:
     """Run the latency / memory / accuracy benchmark and write JSON + Markdown."""
-    from .benchmarks import run_benchmark
+    from .benchmarks import run_benchmark, run_realtime_benchmark
 
     cfg = _load(config).replace(**_model_overrides(checkpoint, arch, device))
+    if realtime:
+        report = run_realtime_benchmark(cfg, frames=frames, out_dir=out)
+        stats = report["stats"]
+        console.print(
+            f"realtime p95 {stats['sensor_to_map_ms_p95']:.1f} ms  "
+            f"dropped {stats['dropped']}  within budget {stats['within_budget']}"
+        )
+        console.print(f"wrote {Path(out) / 'realtime_results.json'}")
+        return
     report = run_benchmark(cfg, frames=frames, out_dir=out)
     console.print(f"latency p50 {report['latency']['total']['p50_ms']:.1f} ms  "
                   f"({report['latency']['total']['fps_mean']:.1f} fps)")
     console.print(f"wrote {Path(out) / 'results.json'} and {Path(out) / 'RESULTS.md'}")
+
+
+@app.command()
+def run(
+    config: str | None = typer.Option(None),
+    source: str | None = typer.Option(None, help="synthetic | udp | frame | replay | file | carla | ros2"),
+    path: str | None = typer.Option(None, help="path for replay / file sources"),
+    frames: int = typer.Option(0, help="stop after N mapped frames (0 = run until interrupted)"),
+    duration: float = typer.Option(0.0, help="stop after N seconds (0 = no limit)"),
+    record: str | None = typer.Option(None, help="write a replay .npz while running"),
+    checkpoint: str | None = typer.Option(None, help="model checkpoint to load"),
+    arch: str | None = typer.Option(None, help="classical | pointnet | pointnet2 | sparseconv | onnx"),
+    device: str | None = typer.Option(None),
+    target_hz: float | None = typer.Option(None, help="ingest pacing; defaults to pipeline.target_hz"),
+    publish: bool | None = typer.Option(None, help="publish the map payload over UDP"),
+    log_every: float = typer.Option(0.0, help="emit one JSON stats line every N seconds"),
+    host: str | None = typer.Option(None, help="publisher host"),
+    port: int | None = typer.Option(None, help="publisher port"),
+) -> None:
+    """Run headless at sensor rate with bounded queues and backpressure."""
+    from .runtime.realtime import RealtimeRunner
+    from .sim.sources import make_source
+
+    overrides: dict[str, Any] = {}
+    if source:
+        overrides["source.kind"] = source
+    if path:
+        overrides["source.path"] = path
+    if checkpoint:
+        overrides["model.checkpoint"] = checkpoint
+        overrides["model.arch"] = arch or _checkpoint_arch(checkpoint)
+    elif arch:
+        overrides["model.arch"] = arch
+    if device:
+        overrides["model.device"] = device
+    if publish is not None:
+        overrides["output.publish"] = publish
+    if host:
+        overrides["output.host"] = host
+    if port is not None:
+        overrides["output.port"] = port
+    cfg = _load(config).replace(**overrides) if overrides else _load(config)
+    runner = RealtimeRunner(
+        cfg, source=make_source(cfg.source), record_path=record, target_hz=target_hz, log_every_s=log_every
+    )
+    console.print(
+        f"[bold]Fovea-Lidar[/bold] headless run: source={cfg.source.kind} "
+        f"target={target_hz or cfg.pipeline.target_hz:.1f} Hz budget={cfg.pipeline.max_latency_ms:.0f} ms"
+    )
+    try:
+        stats = runner.run(max_frames=frames or None, duration_s=duration or None)
+    except KeyboardInterrupt:  # pragma: no cover - interactive
+        runner.stop()
+        stats = runner.stats()
+    console.print(json.dumps(stats, indent=2))
+
+
+@app.command()
+def replay(
+    path: str = typer.Option(..., "--path", "-p", help="recorded .npz drive"),
+    realtime: bool = typer.Option(False, help="honour the original timestamps"),
+    frames: int = typer.Option(0, help="stop after N frames"),
+    config: str | None = typer.Option(None),
+    record: str | None = typer.Option(None, help="write a re-encoded replay"),
+    checkpoint: str | None = typer.Option(None),
+    arch: str | None = typer.Option(None),
+    device: str | None = typer.Option(None),
+) -> None:
+    """Replay a recorded drive through the live runner."""
+    from .io.replay import PacedReplaySource, ReplaySource
+    from .runtime.realtime import RealtimeRunner
+
+    cfg = _load(config).replace(**_model_overrides(checkpoint, arch, device))
+    source = PacedReplaySource(path) if realtime else ReplaySource(path, loop=False)
+    runner = RealtimeRunner(cfg, source=source, record_path=record)
+    stats = runner.run(max_frames=frames or None)
+    console.print(json.dumps(stats, indent=2))
+
+
+@app.command()
+def export(
+    checkpoint: str = typer.Option(..., help="torch checkpoint to export"),
+    out: str = typer.Option("artifacts/checkpoints/model.onnx"),
+    max_points: int | None = typer.Option(None, help="fixed point budget (defaults to the checkpoint)"),
+    opset: int = typer.Option(17),
+) -> None:
+    """Export a PointNet checkpoint to ONNX for ONNX Runtime / TensorRT."""
+    from .model.export import export_onnx
+
+    path = export_onnx(checkpoint, out, max_points=max_points, opset=opset)
+    console.print(f"wrote {path}")
+
+
+@app.command()
+def ros2(
+    config: str | None = typer.Option(None),
+    params: str | None = typer.Option(None, help="ROS 2 parameter YAML"),
+) -> None:
+    """Run the ROS 2 node (requires a sourced ROS 2 environment)."""
+    from .runtime.ros2_node import Ros2Node
+
+    cfg_path = params or config
+    cfg = AppConfig.load(cfg_path) if cfg_path else AppConfig()
+    try:
+        node = Ros2Node(cfg)
+    except ImportError as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(1) from exc
+    console.print(f"ROS 2 node listening on {cfg.source.topic}")
+    try:
+        node.run()
+    except KeyboardInterrupt:  # pragma: no cover - interactive
+        node.close()
 
 
 @app.command()

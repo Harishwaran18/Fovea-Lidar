@@ -24,6 +24,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, Response
 from ..config import AppConfig
 from ..labels import NAMES, NUM_CLASSES, PALETTE
 from ..pipeline import FoveaPipeline
+from ..runtime.validation import SensorWatchdog
 from ..sim.sources import ScanSource, make_source
 from .render import MODES, RenderStyle, encode_png, render_map
 
@@ -56,6 +57,8 @@ class DashboardState:
         self.history: deque[dict[str, Any]] = deque(maxlen=180)
         self.class_totals = np.zeros(NUM_CLASSES, dtype=np.int64)
         self.started_at = time.time()
+        self.runner: Any | None = None
+        self.watchdog = SensorWatchdog(timeout_s=float(self.config.source.sensor_timeout_s))
 
     def _make_source(self) -> ScanSource:
         if self._source_factory is not None:
@@ -89,7 +92,12 @@ class DashboardState:
                 scan = self.source.next()
             if scan is None:  # pragma: no cover - empty source
                 raise RuntimeError("scan source produced no frames")
-            result = self.pipeline.process(scan)
+            self.watchdog.mark()
+            try:
+                result = self.pipeline.process(scan)
+            except ValueError:
+                # A bad scan is skipped, not fatal: keep the last good frame.
+                return self.last_png or b"", self.last_stats
             self.frames += 1
             labels = np.bincount(result.labels, minlength=NUM_CLASSES)[:NUM_CLASSES]
             self.class_totals += labels
@@ -102,6 +110,27 @@ class DashboardState:
                 {"frame": self.frames, "fps": self.last_stats["fps"], "ms": self.last_stats["frame_ms"]}
             )
             return self.last_png, self.last_stats
+
+    def realtime_stats(self) -> dict[str, Any]:
+        if self.runner is not None:
+            return self.runner.stats()
+        watchdog = getattr(self, "watchdog", None)
+        stats = self.last_stats
+        latency = stats.get("latency", {}).get("total", {})
+        p95 = float(latency.get("p95_ms", stats.get("frame_ms", 0.0)))
+        return {
+            "running": self.running,
+            "frames": self.frames,
+            "queue_depth": 0,
+            "dropped": 0,
+            "invalid": int(self.pipeline.rejected_scans),
+            "sensor_to_map_ms_p50": float(latency.get("p50_ms", stats.get("frame_ms", 0.0))),
+            "sensor_to_map_ms_p95": p95,
+            "latency_budget_ms": float(self.config.pipeline.max_latency_ms),
+            "within_budget": p95 <= float(self.config.pipeline.max_latency_ms),
+            "sensor": watchdog.status() if watchdog is not None else {"stale": False},
+            "map": {"cells": int(stats.get("cells", 0))},
+        }
 
     def _build_stats(self, result: Any, labels: np.ndarray) -> dict[str, Any]:
         stats = result.stats
@@ -237,8 +266,30 @@ def create_app(
         return index_html
 
     @app.get("/healthz")
-    def healthz() -> dict[str, Any]:
-        return {"status": "ok", "frames": state.frames, "uptime_s": round(time.time() - state.started_at, 1)}
+    def healthz() -> JSONResponse:
+        realtime = state.realtime_stats()
+        sensor = realtime.get("sensor", {})
+        cells = int(realtime.get("map", {}).get("cells", state.last_stats.get("cells", 0)))
+        stale = bool(sensor.get("stale", False))
+        healthy = not stale and cells > 0
+        body = {
+            "status": "ok" if healthy else ("stale" if stale else "empty"),
+            "frames": state.frames,
+            "uptime_s": round(time.time() - state.started_at, 1),
+            "cells": cells,
+            "queue_depth": int(realtime.get("queue_depth", 0)),
+            "dropped": int(realtime.get("dropped", 0)),
+            "invalid": int(realtime.get("invalid", 0)),
+            "sensor_to_map_ms_p95": realtime.get("sensor_to_map_ms_p95", 0.0),
+            "latency_budget_ms": realtime.get("latency_budget_ms", state.config.pipeline.max_latency_ms),
+            "within_budget": bool(realtime.get("within_budget", True)),
+            "sensor": sensor,
+        }
+        return JSONResponse(body, status_code=200 if healthy else 503)
+
+    @app.get("/api/realtime")
+    def api_realtime() -> JSONResponse:
+        return JSONResponse(state.realtime_stats())
 
     @app.get("/api/config")
     def api_config() -> dict[str, Any]:

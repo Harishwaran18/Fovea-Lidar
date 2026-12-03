@@ -136,6 +136,15 @@ def make_source(cfg: SourceConfig) -> ScanSource:
         from .carla import CarlaSource
 
         return CarlaSource(cfg)
+    if cfg.kind in {"udp", "frame"}:
+        from ..io.live import UdpScanSource, make_decoder
+
+        decoder_name = "frame" if cfg.kind == "frame" else cfg.udp_decoder
+        return UdpScanSource(cfg, decoder=make_decoder(decoder_name, cfg.sensor_model))
+    if cfg.kind == "ros2":
+        from ..runtime.ros2_node import Ros2Source
+
+        return Ros2Source(cfg)
     raise ValueError(f"unknown source kind {cfg.kind!r}")
 
 

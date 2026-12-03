@@ -1,0 +1,47 @@
+# x86 laptop / industrial PC: 100 m map, ONNX segmentation, 10 Hz.
+foveation:
+  cell_sizes: [0.05, 0.10, 0.50]
+  radii: [10.0, 50.0, 100.0]
+
+model:
+  arch: onnx
+  checkpoint: artifacts/checkpoints/model.onnx
+  device: auto
+  max_points: 65536
+  onnx_provider: auto
+
+pipeline:
+  max_points: 120000
+  queue_size: 4
+  drop_oldest: true
+  target_hz: 10.0
+  max_latency_ms: 100.0
+  deskew: true
+  validate_scans: true
+  min_points: 64
+  time_based_decay: true
+  fallback_to_classical: true
+  probe_segmenter: true
+
+output:
+  publish: true
+  transport: udp
+  format: npz
+  rate_hz: 5.0
+  host: 127.0.0.1
+  port: 7600
+
+source:
+  kind: udp
+  udp_host: 0.0.0.0
+  udp_port: 7502
+  udp_decoder: velodyne
+  sensor_model: vlp-16
+  udp_timeout_s: 1.0
+  sensor_timeout_s: 2.0
+  max_scan_age_s: 0.5
+
+dashboard:
+  fps: 10.0
+  width: 900
+  height: 900
