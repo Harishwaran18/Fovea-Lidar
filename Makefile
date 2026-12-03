@@ -22,16 +22,16 @@ install-dev:
 	$(PY) -m pip install -e ".[dev]" torch --extra-index-url https://download.pytorch.org/whl/cpu
 
 lint:
-	ruff check src tests
+	$(PY) -m ruff check src tests
 
 type:
-	mypy
+	$(PY) -m mypy
 
 test:
-	pytest -q
+	$(PY) -m pytest -q
 
 cov:
-	pytest --cov=fovea_lidar --cov-report=term-missing --cov-report=xml
+	$(PY) -m pytest --cov=fovea_lidar --cov-report=term-missing --cov-report=xml
 
 demo:
 	$(PY) -m fovea_lidar.cli demo --frames 40 --out artifacts/demo
