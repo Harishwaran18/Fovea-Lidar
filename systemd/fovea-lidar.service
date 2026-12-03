@@ -1,0 +1,18 @@
+[Unit]
+Description=Fovea-Lidar real-time mapping
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=fovea
+WorkingDirectory=/opt/fovea-lidar
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/opt/fovea-lidar/.venv/bin/fovea-lidar run --config configs/realtime_laptop.yaml
+Restart=on-failure
+RestartSec=2
+KillSignal=SIGINT
+TimeoutStopSec=10
+
+[Install]
+WantedBy=multi-user.target

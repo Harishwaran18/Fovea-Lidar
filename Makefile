@@ -1,4 +1,4 @@
-.PHONY: help install install-dev lint type test cov demo serve train benchmark clean
+.PHONY: help install install-dev lint type test cov demo serve realtime realtime-bench train benchmark clean
 
 PY ?= python
 
@@ -12,6 +12,8 @@ help:
 	@echo "demo          render a headless demo frame set into artifacts/"
 	@echo "serve         launch the real-time dashboard on :8000"
 	@echo "train         train the segmentation model on synthetic LiDAR"
+	@echo "realtime      run the headless live loop with configs/realtime_laptop.yaml"
+	@echo "realtime-bench run the live-runner latency benchmark"
 	@echo "benchmark     run the latency/memory/accuracy benchmark"
 	@echo "clean         remove caches and build artefacts"
 
@@ -38,6 +40,12 @@ demo:
 
 serve:
 	$(PY) -m fovea_lidar.cli serve --host 0.0.0.0 --port 8000
+
+realtime:
+	$(PY) -m fovea_lidar run --config configs/realtime_laptop.yaml --log-every 1
+
+realtime-bench:
+	$(PY) -m fovea_lidar benchmark --config configs/fast.yaml --frames 40 --realtime
 
 train:
 	$(PY) -m fovea_lidar.cli train --config configs/train_synthetic.yaml

@@ -1,0 +1,27 @@
+# Multi-arch real-time image.
+#
+# x86 laptop / industrial PC:
+#   docker build -f Dockerfile.realtime -t fovea-lidar:realtime .
+#
+# Jetson (arm64, JetPack/L4T) uses an L4T base image that already contains the
+# CUDA runtime and a compatible PyTorch build:
+#   docker build -f Dockerfile.realtime \
+#     --build-arg BASE_IMAGE=nvcr.io/nvidia/l4t-pytorch:r35.4.1-pth2.0-py3 \
+#     -t fovea-lidar:jetson .
+ARG BASE_IMAGE=python:3.12-slim
+FROM ${BASE_IMAGE}
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1
+
+WORKDIR /app
+COPY pyproject.toml README.md LICENSE ./
+COPY src ./src
+RUN pip install ".[realtime]"
+
+COPY configs ./configs
+EXPOSE 7502/udp 7600/udp
+
+ENTRYPOINT ["fovea-lidar", "run"]
+CMD ["--config", "configs/realtime_laptop.yaml"]

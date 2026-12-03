@@ -37,9 +37,20 @@ def test_state_step_produces_frame(client):
 
 
 def test_healthz(client):
-    body = client.get("/healthz").json()
+    response = client.get("/healthz")
+    body = response.json()
+    assert response.status_code == 200
     assert body["status"] == "ok"
+    assert body["cells"] > 0
     assert body["frames"] >= 0
+
+
+def test_healthz_empty_map_is_503():
+    app = create_app(AppConfig(), start_loop=False)
+    with TestClient(app) as test_client:
+        response = test_client.get("/healthz")
+    assert response.status_code == 503
+    assert response.json()["status"] in {"empty", "stale"}
 
 
 def test_config_endpoint(client):

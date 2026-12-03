@@ -1,0 +1,16 @@
+services:
+  fovea-lidar:
+    build:
+      context: .
+      dockerfile: Dockerfile.realtime
+    image: fovea-lidar:realtime
+    network_mode: host
+    restart: unless-stopped
+    volumes:
+      - ./configs:/app/configs:ro
+      - ./artifacts:/app/artifacts
+    command:
+      - "--config"
+      - "configs/realtime_laptop.yaml"
+      - "--record"
+      - "artifacts/live.npz"

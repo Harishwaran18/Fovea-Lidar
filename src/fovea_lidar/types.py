@@ -22,6 +22,7 @@ class PointCloud:
     intensity: np.ndarray | None = None
     labels: np.ndarray | None = None
     dynamic: np.ndarray | None = None
+    point_times: np.ndarray | None = None
 
     def __post_init__(self) -> None:
         xyz = np.asarray(self.xyz, dtype=np.float32)
@@ -44,6 +45,11 @@ class PointCloud:
             if len(dynamic) != n:
                 raise ValueError(f"dynamic length {len(dynamic)} != {n}")
             self.dynamic = np.ascontiguousarray(dynamic)
+        if self.point_times is not None:
+            times = np.asarray(self.point_times, dtype=np.float64).reshape(-1)
+            if len(times) != n:
+                raise ValueError(f"point_times length {len(times)} != {n}")
+            self.point_times = np.ascontiguousarray(times)
 
     def __len__(self) -> int:
         return int(self.xyz.shape[0])
@@ -68,6 +74,7 @@ class PointCloud:
             intensity=None if self.intensity is None else self.intensity.copy(),
             labels=None if self.labels is None else self.labels.copy(),
             dynamic=None if self.dynamic is None else self.dynamic.copy(),
+            point_times=None if self.point_times is None else self.point_times.copy(),
         )
 
     def masked(self, mask: np.ndarray) -> PointCloud:
@@ -77,6 +84,7 @@ class PointCloud:
             intensity=None if self.intensity is None else self.intensity[mask],
             labels=None if self.labels is None else self.labels[mask],
             dynamic=None if self.dynamic is None else self.dynamic[mask],
+            point_times=None if self.point_times is None else self.point_times[mask],
         )
 
     def take(self, index: np.ndarray) -> PointCloud:
@@ -87,6 +95,7 @@ class PointCloud:
             intensity=None if self.intensity is None else self.intensity[index],
             labels=None if self.labels is None else self.labels[index],
             dynamic=None if self.dynamic is None else self.dynamic[index],
+            point_times=None if self.point_times is None else self.point_times[index],
         )
 
     def within_range(self, max_range: float) -> PointCloud:

@@ -35,6 +35,8 @@ jobs:
         run: pytest --cov=fovea_lidar --cov-report=term-missing
       - name: Smoke demo
         run: fovea-lidar demo --frames 5 --out artifacts/ci --no-report
+      - name: Real-time smoke
+        run: fovea-lidar benchmark --config configs/fast.yaml --frames 10 --out artifacts/realtime --realtime
       - uses: actions/upload-artifact@v4
         with:
           name: demo-${{ matrix.python-version }}

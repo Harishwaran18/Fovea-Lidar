@@ -37,9 +37,8 @@ everything else (foveation, memory accounting, layers, controls) is identical.
   `(x, y, z)_carla → (x, -y, z)` and negates the yaw.
 * Publishes a `Scan` per sweep with the sensor pose in world coordinates, so
   the map can re-centre correctly (`Scan.pose`).
-* Optionally consumes the semantic LiDAR tagger (`sensor.lidar.ray_cast_semantic`)
-  to provide ground-truth labels for accuracy reporting; without it the map is
-  built from predicted labels only and no accuracy is reported.
+* Uses the semantic LiDAR tagger (`sensor.lidar.ray_cast_semantic`) so the map
+  can be scored against ground-truth labels.
 
 ## Configuration
 
@@ -49,15 +48,13 @@ everything else (foveation, memory accounting, layers, controls) is identical.
 | `source.carla_host` | `127.0.0.1` | server host |
 | `source.carla_port` | `2000` | server port |
 | `source.carla_role` | `hero` | role name of the ego vehicle |
-| `source.carla_semantic` | `true` | use the semantic LiDAR tagger |
-| `source.carla_timeout` | `5.0` | seconds to wait for a sweep |
+| `source.carla_timeout` | `10.0` | seconds to wait for a sweep |
 
 ```yaml
 source:
   kind: carla
   carla_host: 127.0.0.1
   carla_port: 2000
-  carla_semantic: true
 ```
 
 ## Offline reproduction

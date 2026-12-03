@@ -19,20 +19,49 @@ map:
   max_height: 6.0
   min_height: -3.0
   recenter_distance: 2.5
+  reference_dt: 0.1
+  dynamic_decay_per_s: null
+  max_cell_age_s: null
+  time_based_decay: true
 
 model:
-  arch: classical            # classical | pointnet | pointnet2 | sparseconv
+  arch: classical            # classical | pointnet | pointnet2 | sparseconv | onnx
   checkpoint: null
   device: auto
   max_points: 65536
   hidden: 32
   voxel_size: 0.15
+  onnx_provider: auto
 
 pipeline:
   max_range: null
   max_points: 120000
   use_ego_motion: true
   keep_probabilities: false
+  warmup_frames: 2
+  queue_size: 4
+  drop_oldest: true
+  target_hz: 10.0
+  max_latency_ms: 100.0
+  deskew: false
+  time_based_decay: true
+  validate_scans: true
+  min_points: 0
+  fallback_to_classical: true
+  probe_segmenter: true
+
+extrinsic:
+  lidar_to_base_xyz: [0.0, 0.0, 0.0]
+  lidar_to_base_rpy_deg: [0.0, 0.0, 0.0]
+
+output:
+  publish: false
+  transport: udp           # udp | zmq | ros2
+  format: npz              # npz | msgpack
+  rate_hz: 5.0
+  host: 127.0.0.1
+  port: 7600
+  topic: /fovea/map
 
 dashboard:
   host: 0.0.0.0
@@ -54,5 +83,15 @@ source:
   azimuth_bins: 1024
   noise_std: 0.02
   dropout: 0.02
+  # live input (source.kind: udp / ros2)
+  udp_host: 0.0.0.0
+  udp_port: 7502
+  udp_decoder: velodyne    # velodyne | ouster | frame
+  sensor_model: auto
+  udp_timeout_s: 1.0
+  sensor_timeout_s: 2.0
+  max_scan_age_s: 0.5
+  topic: /lidar/points
+  pose_topic: /odometry
 
 seed: 7

@@ -92,6 +92,84 @@ class MapSnapshot:
         arrays["origin"] = np.asarray(self.origin)
         np.savez_compressed(path, **arrays)  # type: ignore[arg-type]
 
+    def payload_arrays(self) -> dict[str, np.ndarray]:
+        """Compact consumer schema (no debug/statistics arrays)."""
+        names = (
+            "keys",
+            "cx",
+            "cy",
+            "size",
+            "ground_z",
+            "height",
+            "dominant",
+            "confidence",
+            "traversable",
+        )
+        out = {name: self.arrays[name] for name in names if name in self.arrays}
+        out["origin"] = np.asarray(self.origin, dtype=np.float64)
+        out["timestamp"] = np.asarray(self.timestamp, dtype=np.float64)
+        out["frame_index"] = np.asarray(self.frame_index, dtype=np.int64)
+        return out
+
+    def to_payload(self, format: str = "npz") -> bytes:
+        """Serialise the map for another process/ECU.
+
+        ``npz`` is zero-dependency on the producer side; ``msgpack`` needs the
+        optional ``msgpack`` package and stores dtype/shape metadata so a
+        non-Python consumer can rebuild the arrays.
+        """
+        arrays = self.payload_arrays()
+        if format == "npz":
+            import io
+
+            buffer = io.BytesIO()
+            np.savez_compressed(buffer, **arrays)  # type: ignore[arg-type]
+            return buffer.getvalue()
+        if format == "msgpack":
+            try:
+                import msgpack
+            except ImportError as exc:  # pragma: no cover - optional dependency
+                raise ImportError("msgpack output needs the [msgpack] extra") from exc
+            packed = {
+                "schema": "fovea-lidar/map/v1",
+                "arrays": {
+                    name: {
+                        "dtype": arr.dtype.str,
+                        "shape": list(arr.shape),
+                        "data": arr.tobytes(),
+                    }
+                    for name, arr in arrays.items()
+                },
+            }
+            return msgpack.packb(packed, use_bin_type=True)
+        raise ValueError(f"unknown payload format {format!r}")
+
+    @classmethod
+    def from_payload(cls, payload: bytes, format: str = "npz") -> MapSnapshot:
+        """Inverse of :meth:`to_payload` (useful for tests and consumers)."""
+        if format == "npz":
+            import io
+
+            with np.load(io.BytesIO(payload), allow_pickle=False) as data:
+                arrays = {name: data[name] for name in data.files}
+        elif format == "msgpack":
+            try:
+                import msgpack
+            except ImportError as exc:  # pragma: no cover - optional dependency
+                raise ImportError("msgpack payloads need the [msgpack] extra") from exc
+            packed = msgpack.unpackb(payload, raw=False)
+            arrays = {
+                name: np.frombuffer(meta["data"], dtype=np.dtype(meta["dtype"])).reshape(meta["shape"])
+                for name, meta in packed["arrays"].items()
+            }
+        else:
+            raise ValueError(f"unknown payload format {format!r}")
+        frame_index = int(arrays.pop("frame_index", np.asarray(0)))
+        timestamp = float(arrays.pop("timestamp", np.asarray(0.0)))
+        origin_values = arrays.pop("origin", np.asarray([0.0, 0.0]))
+        origin = (float(origin_values[0]), float(origin_values[1]))
+        return cls(frame_index=frame_index, arrays=arrays, origin=origin, timestamp=timestamp)
+
     @classmethod
     def load(cls, path: str) -> MapSnapshot:
         with np.load(path) as data:
@@ -124,6 +202,8 @@ class ElevationMap:
         self.origin = np.zeros(2, dtype=np.float64)
         self.frame_index = -1
         self.timestamp = 0.0
+        self._has_timestamp = False
+        self._dt: float | None = None
         self.points_ingested = 0
         self.cells_pruned = 0
         self.state = self._empty_state(0)
@@ -175,6 +255,9 @@ class ElevationMap:
         self.state = self._empty_state(0)
         self.origin[:] = 0.0
         self.frame_index = -1
+        self.timestamp = 0.0
+        self._has_timestamp = False
+        self._dt = None
         self.points_ingested = 0
         self.cells_pruned = 0
         self._init_ground_grid()
@@ -189,8 +272,17 @@ class ElevationMap:
         """Fuse one sweep (already in map frame unless ``pose`` is given)."""
         t0 = time.perf_counter()
         self.frame_index += 1
+        self._dt = None
         if timestamp is not None:
-            self.timestamp = float(timestamp)
+            stamp = float(timestamp)
+            if self._has_timestamp:
+                dt = stamp - self.timestamp
+                # Clamp implausible jumps (clock resets, pauses) back to the
+                # per-frame fallback rather than freezing or exploding decay.
+                if 0.0 < dt <= max(1.0, 10.0 * self.cfg.reference_dt):
+                    self._dt = dt
+            self.timestamp = stamp
+            self._has_timestamp = True
         cfg = self.cfg
 
         xyz = cloud.xyz
@@ -265,6 +357,30 @@ class ElevationMap:
             "class_score": class_score,
         }
 
+    def _effective_alpha(self, alpha_per_frame: float) -> float:
+        """Rescale a per-frame EMA constant to the observed time step."""
+        dt = self._dt
+        if dt is None or not self.cfg.time_based_decay:
+            return float(alpha_per_frame)
+        ratio = dt / float(self.cfg.reference_dt)
+        return float(1.0 - (1.0 - float(alpha_per_frame)) ** ratio)
+
+    def _dynamic_decay_factor(self) -> float:
+        cfg = self.cfg
+        dt = self._dt
+        if dt is None or not cfg.time_based_decay:
+            return float(cfg.dynamic_decay)
+        if cfg.dynamic_decay_per_s is not None:
+            return float(cfg.dynamic_decay_per_s**dt)
+        return float(cfg.dynamic_decay ** (dt / cfg.reference_dt))
+
+    def _max_age_frames(self) -> int:
+        cfg = self.cfg
+        dt = self._dt
+        if dt is None or not cfg.time_based_decay or cfg.max_cell_age_s is None:
+            return int(cfg.max_cell_age)
+        return max(1, int(round(cfg.max_cell_age_s / dt)))
+
     def _merge(self, obs: dict[str, np.ndarray]) -> None:
         cfg = self.cfg
         old = self.state
@@ -334,8 +450,8 @@ class ElevationMap:
             st["height"][idx_new] = np.maximum(0.0, obs["z_max"][~exists] - obs["z_min"][~exists])
 
         if len(idx_ex):
-            a = float(cfg.height_ema)
-            c = float(cfg.class_ema)
+            a = self._effective_alpha(cfg.height_ema)
+            c = self._effective_alpha(cfg.class_ema)
             st["n_points"][idx_ex] = obs["n_points"][exists]
             st["n_obs"][idx_ex] = np.minimum(st["n_obs"][idx_ex].astype(np.int32) + 1, 65535).astype(np.uint16)
             st["z_min"][idx_ex] = (1 - a) * st["z_min"][idx_ex] + a * obs["z_min"][exists]
@@ -352,13 +468,14 @@ class ElevationMap:
         stale = np.ones(len(merged), dtype=bool)
         stale[pos_new] = False
         rows = np.flatnonzero(stale)
-        if len(rows) and float(cfg.dynamic_decay) < 1.0:
-            self.state["class_score"][np.ix_(rows, _DYNAMIC_IDS)] *= float(cfg.dynamic_decay)
+        decay = self._dynamic_decay_factor()
+        if len(rows) and decay < 1.0:
+            self.state["class_score"][np.ix_(rows, _DYNAMIC_IDS)] *= decay
 
     def _update_in_place(self, obs: dict[str, np.ndarray]) -> None:
         st = self.state
-        a = float(self.cfg.height_ema)
-        c = float(self.cfg.class_ema)
+        a = self._effective_alpha(self.cfg.height_ema)
+        c = self._effective_alpha(self.cfg.class_ema)
         st["n_points"] = obs["n_points"]
         st["z_min"] = (1 - a) * st["z_min"] + a * obs["z_min"]
         st["z_max"] = (1 - a) * st["z_max"] + a * obs["z_max"]
@@ -379,7 +496,7 @@ class ElevationMap:
         st = self.state
         if len(st["keys"]) == 0:
             return
-        keep = (self.frame_index - st["last_seen"]) <= int(self.cfg.max_cell_age)
+        keep = (self.frame_index - st["last_seen"]) <= self._max_age_frames()
         removed = int((~keep).sum())
         if removed:
             self.cells_pruned += removed
@@ -422,7 +539,7 @@ class ElevationMap:
         seeds = fill_nan_pyramid(seeds)
 
         if self._ground_ready and self._ground.shape == seeds.shape:
-            alpha = float(cfg.ground_ema)
+            alpha = self._effective_alpha(cfg.ground_ema)
             blended = np.where(
                 np.isfinite(self._ground) & np.isfinite(seeds),
                 (1 - alpha) * self._ground + alpha * seeds,
@@ -504,6 +621,8 @@ class ElevationMap:
             "points_ingested": int(self.points_ingested),
             "origin": [float(self.origin[0]), float(self.origin[1])],
             "fusion_ms": float(self.last_timings.get("fusion_ms", 0.0)),
+            "dt_s": float(self._dt) if self._dt is not None else None,
+            "timestamp": float(self.timestamp),
         }
 
     def memory_bytes(self) -> int:

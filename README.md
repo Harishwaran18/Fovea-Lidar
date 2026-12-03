@@ -137,10 +137,19 @@ how to record/replay a drive.
 | `fovea-lidar evaluate` | accuracy, mIoU, per-class and per-distance evaluation |
 | `fovea-lidar benchmark` | latency, throughput, memory and accuracy report (JSON + Markdown) |
 | `fovea-lidar carla` | stream a live CARLA LiDAR into the dashboard |
+| `fovea-lidar run` | headless live loop with bounded queues, replay recording and map publishing |
+| `fovea-lidar export` | export a checkpoint to ONNX for ONNX Runtime / TensorRT |
+| `fovea-lidar ros2` | subscribe to ROS 2 `PointCloud2` + odometry and publish the map |
 
 `--checkpoint` picks the architecture from the file itself, so
 `fovea-lidar serve --checkpoint model.pt` never silently falls back to the
 baseline. Pass `--arch` only to override it.
+
+Live LiDAR over UDP, ROS 2 input, map publication, device profiles and the
+latency budget are covered in [docs/REALTIME.md](docs/REALTIME.md). Ready-made
+profiles live in `configs/realtime_laptop.yaml`, `configs/realtime_jetson.yaml`
+and `configs/realtime_ros2.yaml`; `Dockerfile.realtime`,
+`docker-compose.realtime.yml` and `systemd/fovea-lidar.service` cover deployment.
 
 ## Python API
 
@@ -184,15 +193,16 @@ numpy arrays, and `save()/load()` for `.npz` persistence.
 ```
 src/fovea_lidar/
   grid/        foveation.py (ring schedule, exact projection) · elevation.py (fusion, ground, pruning)
-  model/       classical · pointnet · pointnet2 · sparseconv · dataset · engine · losses · segmenter
+  model/       classical · pointnet · pointnet2 · sparseconv · dataset · engine · losses · segmenter · export
   sim/         synthetic.py (city ray-caster) · sources.py (synthetic/replay/file/CARLA) · carla.py
   viz/         render.py (raster + 7 modes) · report.py · dashboard.py · static/index.html
-  io/          cloud.py (npz/npy/bin/ply) · replay.py
+  io/          cloud.py (npz/npy/bin/ply) · replay.py · live.py (Velodyne/Ouster UDP)
+  runtime/     realtime.py (queues/backpressure) · publishers.py · pose.py · validation.py · ros2_node.py
   pipeline.py  config.py  geometry.py  metrics.py  benchmarks.py  labels.py  types.py  cli.py
 configs/       default · fast · train_synthetic · train_sparseconv
-tests/         101 tests: projection invariants, fusion, models, dashboard, CLI
+tests/         unit + integration tests: projection, fusion, live packets, runtime, models, dashboard, CLI
 benchmarks/    runner + figure generator + generated results
-docs/          architecture · CARLA · benchmarks · assets
+docs/          architecture · CARLA · real-time · benchmarks · assets
 ```
 
 ## Results
